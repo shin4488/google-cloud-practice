@@ -64,11 +64,12 @@ resource "google_cloud_run_v2_service" "api_service" {
     type     = "TRAFFIC_TARGET_ALLOCATION_TYPE_LATEST"
   }
 
-  # client_version と commit-sha ラベルは GitHub Actions の gcloud run deploy がデプロイのたびに書き換えるため、差分として扱わない。
+  # client_version・commit-sha ラベル・コンテナのイメージは GitHub Actions の gcloud run deploy がデプロイのたびに書き換えるため、差分として扱わない。
   lifecycle {
     ignore_changes = [
       client_version,
       template[0].labels["commit-sha"],
+      template[0].containers[0].image,
     ]
   }
 }

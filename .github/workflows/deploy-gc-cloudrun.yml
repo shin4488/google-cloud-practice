@@ -64,6 +64,12 @@ jobs:
       matrix:
         service: ${{ fromJson(needs.detect-changed-functions.outputs.functions) }}
 
+    # 同じサービスへのデプロイを1つずつ実行し、古いコミットのデプロイが新しいコミットのデプロイより後に終わらないようにする。
+    # 実行中のデプロイは中断せず、後から始まったものを待たせる。
+    concurrency:
+      group: deploy-gc-cloudrun-${{ matrix.service }}
+      cancel-in-progress: false
+
     permissions:
       id-token: write
       contents: read
@@ -85,12 +91,17 @@ jobs:
           version: '>= 379.0.0'
 
       - name: Build & Push Docker image for ${{ matrix.service }}
+        env:
+          GC_REGION: ${{ secrets.GC_REGION }}
+          GC_PROJECT_ID: ${{ secrets.GC_PROJECT_ID }}
+          SERVICE: ${{ matrix.service }}
         run: |
-          gcloud auth configure-docker ${{ secrets.GC_REGION }}-docker.pkg.dev
-          IMAGE_URI=${{ secrets.GC_REGION }}-docker.pkg.dev/${{ secrets.GC_PROJECT_ID }}/cloud-run-source-deploy/${{ matrix.service }}:latest
-          docker build -t $IMAGE_URI src/functions/${{ matrix.service }}
-          docker push $IMAGE_URI
-          echo "IMAGE_URI=$IMAGE_URI" >> $GITHUB_ENV
+          gcloud auth configure-docker "${GC_REGION}-docker.pkg.dev"
+          # タグをコミットごとに分け、ほかの実行がpushしたイメージをデプロイしないようにする。
+          IMAGE_URI="${GC_REGION}-docker.pkg.dev/${GC_PROJECT_ID}/cloud-run-source-deploy/${SERVICE}:${GITHUB_SHA}"
+          docker build -t "$IMAGE_URI" "src/functions/${SERVICE}"
+          docker push "$IMAGE_URI"
+          echo "IMAGE_URI=$IMAGE_URI" >> "$GITHUB_ENV"
 
       - name: Prepare labels
         run: echo "GC_LABELS=managed-by=github-actions,commit-sha=${GITHUB_SHA}" >> $GITHUB_ENV
