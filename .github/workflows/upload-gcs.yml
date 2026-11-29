@@ -33,31 +33,42 @@ jobs:
       with:
         version: '>= 379.0.0'
 
-    - name: Get changed and deleted SQL files
-      id: changed_files
-      # git diff --name-status の出力から、状態が A（追加）・M（変更）・D（削除）・R（名前変更）の SQL ファイルの行だけを残す。名前変更の状態には R100 のように類似度が付くため、R の後ろは任意の文字を許す。
+    - name: Get changed files
+      env:
+        BEFORE_SHA: ${{ github.event.before }}
       run: |
-        (git diff --name-status ${{ github.event.before }} ${{ github.sha }} | grep -E '^(A|M|D|R.*)\s+src/queries/.*\.sql$' || true) > changed_sql_status.txt
-        cat changed_sql_status.txt
+        git diff --name-status "$BEFORE_SHA" "$GITHUB_SHA" > changed_status.txt
+        cat changed_status.txt
 
     # authが発行するWIF認証情報を使うため、gsutilではなくgcloud storageで操作する。
     - name: Process add/update/delete/rename SQL files to GCS
+      env:
+        GCS_BUCKET_NAME: ${{ secrets.GCS_BUCKET_NAME }}
       run: |
+        is_query_sql() {
+          case "$1" in
+            src/queries/*.sql) return 0 ;;
+            *) return 1 ;;
+          esac
+        }
+        upload() {
+          gcloud storage cp "$1" "gs://${GCS_BUCKET_NAME}/queries/${1#src/queries/}"
+        }
+        remove() {
+          gcloud storage rm "gs://${GCS_BUCKET_NAME}/queries/${1#src/queries/}" || true
+        }
+        # 名前変更（R100 のように類似度が付く）の行は移動元と移動先の2つのパスを持つ。src/queries/ の外や .sql 以外との間で移動したときは片方だけが対象になるため、パスごとに判定する。
         while IFS=$'\t' read -r status old new; do
           case "$status" in
             A|M)
-              dest_path=$(echo "$old" | sed 's|^src/queries/||')
-              gcloud storage cp "$old" "gs://${{ secrets.GCS_BUCKET_NAME }}/queries/${dest_path}"
+              if is_query_sql "$old"; then upload "$old"; fi
               ;;
             D)
-              dest_path=$(echo "$old" | sed 's|^src/queries/||')
-              gcloud storage rm "gs://${{ secrets.GCS_BUCKET_NAME }}/queries/${dest_path}" || true
+              if is_query_sql "$old"; then remove "$old"; fi
               ;;
             R*)
-              old_dest=$(echo "$old" | sed 's|^src/queries/||')
-              new_dest=$(echo "$new" | sed 's|^src/queries/||')
-              gcloud storage cp "$new" "gs://${{ secrets.GCS_BUCKET_NAME }}/queries/${new_dest}"
-              gcloud storage rm "gs://${{ secrets.GCS_BUCKET_NAME }}/queries/${old_dest}" || true
+              if is_query_sql "$new"; then upload "$new"; fi
+              if is_query_sql "$old"; then remove "$old"; fi
               ;;
           esac
-        done < changed_sql_status.txt
+        done < changed_status.txt
