@@ -29,7 +29,7 @@ flowchart LR
     end
     Push -->|"src/functions/ の変更"| Deploy
     Push -->|"src/queries/ の SQL の変更"| Upload
-    Deploy -->|"イメージを push"| AR
+    Deploy -->|"イメージを push（タグはコミットの SHA）"| AR
     AR -->|"gcloud run deploy"| Run
     Upload -->|"gcloud storage cp / rm"| GCS
 ```
