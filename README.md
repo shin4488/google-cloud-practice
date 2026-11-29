@@ -11,7 +11,7 @@ Google Cloud の Cloud Run・Workflows・Cloud Storage・BigQuery を試すた�
 | `src/workflows/` | Workflows の定義。Cloud Storage から SQL を読み込み、BigQuery で実行します |
 | `infra/` | Terraform。手順は [infra/README.md](infra/README.md) にあります |
 | `.devcontainer/` | 開発用の Dev Container（gcloud CLI、Docker CLI、ruff、sqlfluff など） |
-| `.github/workflows/` | デプロイとアップロードを行う GitHub Actions |
+| `.github/workflows/` | デプロイとアップロード、PR の検査を行う GitHub Actions |
 
 ## デプロイの流れ
 
@@ -40,6 +40,14 @@ flowchart LR
 | [upload-gcs.yml](.github/workflows/upload-gcs.yml) | main への push で `src/queries/` 以下の `.sql` が変わったとき | 追加・変更した SQL をアップロードし、削除した SQL はバケットからも削除します。名前を変えた SQL は、新しい名前でアップロードして古い名前のものを削除します。`src/queries/<パス>` は `gs://<バケット>/queries/<パス>` に置かれます |
 
 Terraform（`infra/`）と Workflows の定義（`src/workflows/`）は、GitHub Actions では反映しません。
+
+PR では [ci.yml](.github/workflows/ci.yml) が、Google Cloud に接続せずに次の検査を実行します。
+
+| ジョブ | 検査 |
+| --- | --- |
+| docker-build | Dockerfile があるサービスの `docker build` |
+| ruff | `ruff check` |
+| terraform | `terraform fmt -check -recursive infra` と、`infra/environments/prod` での `terraform validate` |
 
 Google Cloud への認証には Workload Identity 連携を使います。GitHub リポジトリの Secrets に次の値を設定します。
 
